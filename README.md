@@ -25,12 +25,14 @@ Keep the CYD outside the freezer.
 
 - **Too warm:** above the alarm point (-12 C until you change it) for 30 minutes. Clears 2 C below the alarm point.
 - **Probe fault:** no good reading for 2 minutes.
+- **No Wi-Fi:** no Wi-Fi, or check-ins failing, for 5 minutes. Screen and speaker only, one low beep every 5 seconds.
 - **No check-in:** healthchecks.io sends this one about 15 minutes after the last check-in.
 
 healthchecks.io emails when the check goes down and again when it recovers. For repeat emails while it is down, turn on reminders in its account settings.
 Tap the screen or press BOOT to quiet the speaker for an hour. Emails are not affected.
 To change the alarm point, tap SETUP, use - and + (hold to run), then SAVE. It is kept through a power cut.
 Setup closes without saving after a minute, or if an alarm starts. Monitoring carries on while it is open.
+SOUND turns all the beeps off, and the main screen then shows "Sound off". WIFI ALARM turns the No Wi-Fi alarm off. Neither affects emails.
 The other limits and the pins are in `src/config.h`.
 
 ## Bench test on the FluidDial pendant (temporary)

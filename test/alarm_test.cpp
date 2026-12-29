@@ -40,6 +40,13 @@ int main() {
         AlarmLogic a; a.update(0, true, -5); a.setAlarmAbove(-10);
         a.update(30 * MIN, true, -5); CHECK(a.alarm());
     }
+    {   // Wi-Fi: short drops are ignored, a long one is reported until it is back
+        LinkWatch w; w.update(0, false); CHECK(!w.lost());
+        w.update(4 * MIN, false); CHECK(!w.lost());
+        w.update(4 * MIN + 1, true); w.update(9 * MIN, false); CHECK(!w.lost());
+        w.update(9 * MIN + 1, false); CHECK(w.lost());
+        w.update(10 * MIN, true); CHECK(!w.lost());
+    }
     {   // millis() rolls over after 49 days
         AlarmLogic a; uint32_t t = 0u - 10 * MIN; a.update(t, true, -5);
         a.update(t + 29 * MIN, true, -5); CHECK(!a.alarm());

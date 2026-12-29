@@ -68,3 +68,22 @@ private:
     uint32_t _lastGood = 0, _warmSince = 0;
     float    _alarmAbove = ALARM_DEFAULT_C, _lastTemp = 0;
 };
+
+// Notices when alerts have been unable to get out for WIFI_FAULT_MS.
+class LinkWatch {
+public:
+    void update(uint32_t now, bool working) {
+        if (working || !_begun) {
+            _begun       = true;
+            _lastWorking = now;
+            _lost        = false;
+        } else if (now - _lastWorking >= WIFI_FAULT_MS) {
+            _lost = true;
+        }
+    }
+    bool lost() const { return _lost; }
+
+private:
+    bool     _begun = false, _lost = false;
+    uint32_t _lastWorking = 0;
+};

@@ -6,8 +6,10 @@
 constexpr float    ALARM_DEFAULT_C = -12.0f;             // until it is set: too warm above this...
 #ifdef TEST_BUTTON
 constexpr uint32_t ALARM_DELAY_MS  = 10UL * 1000;        // short, for the bench test
+constexpr uint32_t WIFI_FAULT_MS   = 60UL * 1000;
 #else
 constexpr uint32_t ALARM_DELAY_MS  = 30UL * 60 * 1000;   // ...for this long without a break
+constexpr uint32_t WIFI_FAULT_MS   = 5UL * 60 * 1000;    // no Wi-Fi or internet for this long = Wi-Fi alarm
 #endif
 constexpr float    RECOVER_MARGIN_C = 2.0f;              // alarm clears this far below the alarm point
 constexpr float    ALARM_MIN_C     = -30.0f;             // range offered in setup

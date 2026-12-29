@@ -15,6 +15,15 @@
 static OneWire           oneWire(PIN_PROBE);
 static DallasTemperature probe(&oneWire);
 static AlarmLogic        logic;
+static LinkWatch         linkWatch;
+
+// Set on the setup screen and saved on the board
+struct Settings {
+    float limitC    = ALARM_DEFAULT_C;
+    bool  sound     = true;
+    bool  wifiAlarm = true;
+};
+static Settings settings;
 
 static bool  readingValid = false;
 static float tempC        = 0;
@@ -22,13 +31,14 @@ static float tempC        = 0;
 static bool     everPinged   = false;
 static uint32_t lastPingOk   = 0;
 static bool     badPingUrl   = false;
+static bool     pingFailing  = false;
 static bool     silenced     = false;
 static uint32_t silencedAt   = 0;
 
 // Setup screen
 static bool     setupOpen    = false;
 static bool     fullRedraw   = false;
-static float    editLimit    = 0;
+static Settings edit;
 static uint32_t setupTouched = 0;
 
 static const bool configured = !strstr(PING_URL, "your-uuid") && strcmp(WIFI_SSID, "your-wifi-name") != 0;
@@ -43,20 +53,35 @@ static String tempText() {
     return readingValid ? inUnits(tempC) : String("--.-");
 }
 
-// ---- Saved alarm point ----
+// What needs attention now. A freezer problem comes before a Wi-Fi one.
+enum class Problem { None, Wifi, Probe, TooWarm };
 
-static void loadLimit() {
-    Preferences prefs;
-    if (!prefs.begin("freezer", true)) return;  // nothing saved yet
-    float limit = prefs.getFloat("alarmC", ALARM_DEFAULT_C);
-    prefs.end();
-    if (limit >= ALARM_MIN_C && limit <= ALARM_MAX_C) logic.setAlarmAbove(limit);
+static Problem problem() {
+    if (logic.state() == State::ProbeFault) return Problem::Probe;
+    if (logic.state() == State::TooWarm) return Problem::TooWarm;
+    if (settings.wifiAlarm && linkWatch.lost()) return Problem::Wifi;
+    return Problem::None;
 }
 
-static bool saveLimit(float limit) {
+// ---- Saved settings ----
+
+static void loadSettings() {
+    Preferences prefs;
+    if (!prefs.begin("freezer", true)) return;  // nothing saved yet
+    float limit        = prefs.getFloat("alarmC", ALARM_DEFAULT_C);
+    settings.sound     = prefs.getBool("sound", true);
+    settings.wifiAlarm = prefs.getBool("wifiAlarm", true);
+    prefs.end();
+    if (limit >= ALARM_MIN_C && limit <= ALARM_MAX_C) settings.limitC = limit;
+    logic.setAlarmAbove(settings.limitC);
+}
+
+static bool saveSettings(const Settings& s) {
     Preferences prefs;
     if (!prefs.begin("freezer", false)) return false;
-    bool ok = prefs.putFloat("alarmC", limit) == sizeof(float);
+    bool ok = prefs.putFloat("alarmC", s.limitC) == sizeof(float);
+    ok      = prefs.putBool("sound", s.sound) == 1 && ok;
+    ok      = prefs.putBool("wifiAlarm", s.wifiAlarm) == 1 && ok;
     prefs.end();
     return ok;
 }
@@ -114,6 +139,8 @@ static void keepWifi() {
         WiFi.disconnect();
         WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
     }
+    // Connected to a router with no internet counts as lost too.
+    linkWatch.update(millis(), WiFi.status() == WL_CONNECTED && !pingFailing);
 }
 
 static String pingMessage() {
@@ -166,7 +193,8 @@ static void checkIn() {
     if (tried && !changed && millis() - lastTry < wait) return;
 
     cydTone(0);  // the request can take a few seconds: don't leave a note hanging
-    lastOk    = sendPing(alarm);
+    lastOk      = sendPing(alarm);
+    pingFailing = !lastOk;
     tried     = true;
     sentAlarm = alarm;
     lastTry   = millis();
@@ -179,23 +207,27 @@ static void checkIn() {
 // ---- Speaker ----
 
 static void soundAlarm() {
-    static State lastState = State::Starting;
-    State        state     = logic.state();
-    if (state != lastState) {  // a new problem makes noise again
-        silenced  = false;
-        lastState = state;
-        if (logic.alarm() && setupOpen) {  // and must be seen
+    static Problem last = Problem::None;
+    Problem        now  = problem();
+    if (now != last) {  // a new problem makes noise again
+        silenced = false;
+        last     = now;
+        if (now != Problem::None && setupOpen) {  // and must be seen
             setupOpen  = false;
             fullRedraw = true;
         }
     }
-    if (!logic.alarm()) {
+    if (now == Problem::None || !settings.sound) {
         cydTone(0);
         return;
     }
     if (silenced && millis() - silencedAt >= SILENCE_MS) silenced = false;
 
-    uint32_t phase = millis() % 2000;
+    if (now == Problem::Wifi) {  // one low beep every 5 seconds
+        cydTone(!silenced && millis() % 5000 < 250 ? 1200 : 0);
+        return;
+    }
+    uint32_t phase = millis() % 2000;  // freezer: two high beeps every 2 seconds
     bool     beep  = phase < 250 || (phase >= 400 && phase < 650);
     cydTone(!silenced && beep ? 2400 : 0);
 }
@@ -220,10 +252,24 @@ struct Button {
 };
 
 static const Button setupButton  = { 232, 172, 84, 60, "SETUP", TFT_NAVY };
-static const Button minusButton  = { 6, 78, 70, 70, "-", TFT_NAVY };
-static const Button plusButton   = { 244, 78, 70, 70, "+", TFT_NAVY };
-static const Button cancelButton = { 6, 186, 148, 48, "CANCEL", TFT_MAROON };
-static const Button saveButton   = { 166, 186, 148, 48, "SAVE", TFT_DARKGREEN };
+static const Button minusButton  = { 6, 56, 70, 54, "-", TFT_NAVY };
+static const Button plusButton   = { 244, 56, 70, 54, "+", TFT_NAVY };
+static const Button soundButton  = { 6, 134, 148, 46, "SOUND", 0 };
+static const Button wifiButton   = { 166, 134, 148, 46, "WIFI ALARM", 0 };
+static const Button cancelButton = { 6, 188, 148, 48, "CANCEL", TFT_MAROON };
+static const Button saveButton   = { 166, 188, 148, 48, "SAVE", TFT_DARKGREEN };
+
+// An on/off button: the name with its state underneath
+static void drawToggle(const Button& b, bool on) {
+    display.fillRoundRect(b.x, b.y, b.w, b.h, 8, on ? TFT_DARKGREEN : TFT_DARKGREY);
+    display.setFont(&fonts::FreeSansBold9pt7b);
+    display.setTextSize(1);
+    display.setTextDatum(middle_center);
+    display.setTextPadding(0);
+    display.setTextColor(TFT_WHITE);
+    display.drawString(b.label, b.x + b.w / 2, b.y + 14);
+    display.drawString(on ? "ON" : "OFF", b.x + b.w / 2, b.y + 33);
+}
 
 // Text that replaces itself without flicker. width is cleared around x.
 static void drawText(int x, int y, int width, textdatum_t datum, const lgfx::IFont* font, const String& text, uint16_t color) {
@@ -255,20 +301,22 @@ static void drawBanner(const String& text, uint16_t color) {
 }
 
 static void drawSetup(bool redraw) {
-    static float shownLimit = 0;
+    static Settings shown;
     if (redraw) {
-        drawBanner("SETUP", TFT_DARKGREY);
-        drawText(160, 64, 0, middle_center, &fonts::FreeSans9pt7b, String("Alarm above (") + UNIT + ")", TFT_LIGHTGREY);
+        drawBanner(String("ALARM ABOVE (") + UNIT + ")", TFT_DARKGREY);
         minusButton.draw();
         plusButton.draw();
         cancelButton.draw();
         saveButton.draw();
     }
-    if (!redraw && editLimit == shownLimit) return;
-    shownLimit = editLimit;
-    drawText(160, 113, 160, middle_center, &fonts::Font7, inUnits(editLimit), TFT_WHITE);
-    drawText(160, 168, 300, middle_center, &fonts::FreeSans9pt7b,
-             "Clears at " + inUnits(editLimit - RECOVER_MARGIN_C) + " " + UNIT, TFT_LIGHTGREY);
+    if (redraw || edit.sound != shown.sound) drawToggle(soundButton, edit.sound);
+    if (redraw || edit.wifiAlarm != shown.wifiAlarm) drawToggle(wifiButton, edit.wifiAlarm);
+    if (redraw || edit.limitC != shown.limitC) {
+        drawText(160, 83, 160, middle_center, &fonts::Font7, inUnits(edit.limitC), TFT_WHITE);
+        drawText(160, 121, 300, middle_center, &fonts::FreeSans9pt7b,
+                 "Clears at " + inUnits(edit.limitC - RECOVER_MARGIN_C) + " " + UNIT, TFT_LIGHTGREY);
+    }
+    shown = edit;
 }
 
 static void drawMain(bool redraw) {
@@ -276,6 +324,7 @@ static void drawMain(bool redraw) {
     if (redraw) {
         shownBanner = shownTemp = shownLimit = shownNet = shownPing = "";
         setupButton.draw();
+        if (!settings.sound) drawText(274, 160, 0, middle_center, &fonts::FreeSans9pt7b, "Sound off", TFT_YELLOW);
     }
 
     String   banner;
@@ -300,7 +349,11 @@ static void drawMain(bool redraw) {
             banner = "PROBE FAULT";
             break;
     }
-    if (logic.alarm() && silenced) banner += " (quiet)";
+    if (problem() == Problem::Wifi) {
+        banner = WiFi.status() == WL_CONNECTED ? "CHECK-IN FAILED" : "NO WIFI";
+        color  = TFT_ORANGE;
+    }
+    if (problem() != Problem::None && settings.sound && silenced) banner += " (quiet)";
     if (banner != shownBanner) {
         shownBanner = banner;
         drawBanner(banner, color);
@@ -357,12 +410,12 @@ static void openSetup(bool open) {
     setupOpen    = open;
     fullRedraw   = true;
     setupTouched = millis();
-    editLimit    = logic.alarmAbove();
+    edit         = settings;
 }
 
 static void stepLimit(int direction) {
     constexpr float STEP_C = SHOW_FAHRENHEIT ? 1 / 1.8f : 0.5f;
-    editLimit = constrain(editLimit + direction * STEP_C, ALARM_MIN_C, ALARM_MAX_C);
+    edit.limitC = constrain(edit.limitC + direction * STEP_C, ALARM_MIN_C, ALARM_MAX_C);
 }
 
 static void handleTouch() {
@@ -379,7 +432,7 @@ static void handleTouch() {
 
     // While the alarm sounds, the first tap anywhere only quiets it.
     if (pressed) ignore = false;
-    if (pressed && logic.alarm() && !silenced) {
+    if (pressed && problem() != Problem::None && settings.sound && !silenced) {
         silenced   = true;
         silencedAt = millis();
         ignore     = true;
@@ -401,11 +454,21 @@ static void handleTouch() {
         nextRepeat = millis() + (pressed ? 500 : 120);  // hold to run
     }
     if (!pressed) return;
-    if (cancelButton.contains(x, y)) {
+    if (soundButton.contains(x, y)) {
+        edit.sound = !edit.sound;
+        if (edit.sound) {  // let it be heard
+            cydTone(2400);
+            delay(150);
+            cydTone(0);
+        }
+    } else if (wifiButton.contains(x, y)) {
+        edit.wifiAlarm = !edit.wifiAlarm;
+    } else if (cancelButton.contains(x, y)) {
         openSetup(false);
     } else if (saveButton.contains(x, y)) {
-        if (saveLimit(editLimit)) {
-            logic.setAlarmAbove(editLimit);
+        if (saveSettings(edit)) {
+            settings = edit;
+            logic.setAlarmAbove(settings.limitC);
             openSetup(false);
         } else {
             drawBanner("SAVE FAILED", TFT_RED);
@@ -418,15 +481,17 @@ static void handleTouch() {
 void setup() {
     Serial.begin(115200);
     cydBegin();
-    loadLimit();
+    loadSettings();
 
     // Restart if anything hangs. healthchecks.io notices if that does not help.
     esp_task_wdt_init(90, true);
     enableLoopWDT();
 
-    cydTone(2400);  // speaker test
-    delay(150);
-    cydTone(0);
+    if (settings.sound) {  // speaker test
+        cydTone(2400);
+        delay(150);
+        cydTone(0);
+    }
 
 #ifdef TEST_BUTTON
     pinMode(PIN_TEST, INPUT_PULLUP);
