@@ -6,6 +6,19 @@ enum class State { Starting, Ok, Warm, TooWarm, ProbeFault };
 
 class AlarmLogic {
 public:
+    float alarmAbove() const { return _alarmAbove; }
+    float recoverBelow() const { return _alarmAbove - RECOVER_MARGIN_C; }
+
+    // A new limit clears the alarm only if the last reading is within it.
+    // Otherwise the alarm, or the time already spent warm, carries on.
+    void setAlarmAbove(float limitC) {
+        _alarmAbove = limitC;
+        if (_haveReading && _lastTemp <= limitC) {
+            _warm    = false;
+            _tooWarm = false;
+        }
+    }
+
     // Call with every reading, good or bad. now is millis().
     void update(uint32_t now, bool valid, float tempC) {
         if (!_begun) {
@@ -22,8 +35,9 @@ public:
         _haveReading = true;
         _probeFault  = false;
         _lastGood    = now;
+        _lastTemp    = tempC;
 
-        if (tempC > ALARM_ABOVE_C) {
+        if (tempC > _alarmAbove) {
             if (!_warm) {
                 _warm      = true;
                 _warmSince = now;
@@ -34,7 +48,7 @@ public:
         } else {
             _warm = false;
         }
-        if (tempC <= RECOVER_BELOW_C) {
+        if (tempC <= recoverBelow()) {
             _tooWarm = false;
         }
     }
@@ -52,4 +66,5 @@ private:
     bool     _begun = false, _haveReading = false;
     bool     _warm = false, _tooWarm = false, _probeFault = false;
     uint32_t _lastGood = 0, _warmSince = 0;
+    float    _alarmAbove = ALARM_DEFAULT_C, _lastTemp = 0;
 };

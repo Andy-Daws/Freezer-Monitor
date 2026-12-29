@@ -23,13 +23,15 @@ Keep the CYD outside the freezer.
 
 ## Alarms
 
-- **Too warm:** above -12 C for 30 minutes. Clears at -14 C.
+- **Too warm:** above the alarm point (-12 C until you change it) for 30 minutes. Clears 2 C below the alarm point.
 - **Probe fault:** no good reading for 2 minutes.
 - **No check-in:** healthchecks.io sends this one about 15 minutes after the last check-in.
 
 healthchecks.io emails when the check goes down and again when it recovers. For repeat emails while it is down, turn on reminders in its account settings.
 Tap the screen or press BOOT to quiet the speaker for an hour. Emails are not affected.
-Limits and pins are in `src/config.h`.
+To change the alarm point, tap SETUP, use - and + (hold to run), then SAVE. It is kept through a power cut.
+Setup closes without saving after a minute, or if an alarm starts. Monitoring carries on while it is open.
+The other limits and the pins are in `src/config.h`.
 
 ## Bench test on the FluidDial pendant (temporary)
 

@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <Wire.h>
+#include <driver/i2c.h>
 #include "Cyd.h"
 #include "config.h"
 
@@ -9,11 +10,10 @@ static lgfx::Bus_SPI       bus;
 static lgfx::Panel_ST7789  st7789;
 static lgfx::Panel_ILI9341 ili9341;
 
-static bool capacitive = false;
+static lgfx::Touch_CST816S cst816s;
+static lgfx::Touch_XPT2046 xpt2046;
 
 constexpr int     PIN_TFT_CS      = 15;
-constexpr int     PIN_XPT_CS      = 33;  // resistive touch chip
-constexpr int     PIN_XPT_IRQ     = 36;  // low while the screen is pressed
 constexpr int     PIN_CST_SDA     = 33;  // capacitive touch chip
 constexpr int     PIN_CST_SCL     = 32;
 constexpr int     PIN_CST_RST     = 25;
@@ -56,13 +56,50 @@ static bool findCapacitiveTouch() {
     delay(60);
     Wire.begin(PIN_CST_SDA, PIN_CST_SCL, 100000);
     Wire.setTimeOut(20);
-    for (int i = 0; i < 5; i++) {
+    bool found = false;
+    for (int i = 0; i < 5 && !found; i++) {
         Wire.beginTransmission(CST_ADDR);
-        if (Wire.endTransmission() == 0) return true;
+        found = Wire.endTransmission() == 0;
         delay(10);
     }
-    Wire.end();
-    return false;
+    Wire.end();  // LovyanGFX takes the bus over from here
+    return found;
+}
+
+// Touch settings are the ones proven in the FluidDial pendant firmware.
+static void useCapacitiveTouch(int panelRotation) {
+    auto cfg            = cst816s.config();
+    cfg.i2c_port        = I2C_NUM_0;
+    cfg.pin_sda         = PIN_CST_SDA;
+    cfg.pin_scl         = PIN_CST_SCL;
+    cfg.pin_rst         = PIN_CST_RST;
+    cfg.pin_int         = -1;
+    cfg.offset_rotation = panelRotation;
+    cfg.freq            = 400000;
+    cfg.x_max           = 240;
+    cfg.y_max           = 320;
+    cst816s.config(cfg);
+    display.getPanel()->setTouch(&cst816s);
+    display.getPanel()->initTouch();
+}
+
+static void useResistiveTouch(int panelRotation) {
+    auto cfg            = xpt2046.config();
+    cfg.x_min           = 300;
+    cfg.x_max           = 3900;
+    cfg.y_min           = 3700;
+    cfg.y_max           = 200;
+    cfg.pin_int         = -1;
+    cfg.bus_shared      = false;
+    cfg.spi_host        = -1;  // software SPI
+    cfg.pin_sclk        = 25;
+    cfg.pin_mosi        = 32;
+    cfg.pin_miso        = 39;
+    cfg.pin_cs          = 33;
+    cfg.offset_rotation = panelRotation ^ 2;
+    xpt2046.config(cfg);
+    display.getPanel()->setTouch(&xpt2046);
+    display.getPanel()->initTouch();
 }
 
 void cydBegin() {
@@ -80,21 +117,22 @@ void cydBegin() {
     bus.config(cfg);
     bus.init();
 
-    if (readPanelId() == 0) {
-        usePanel(ili9341, 2);
+    int panelRotation = readPanelId() == 0 ? 2 : 0;
+    if (panelRotation == 2) {
+        usePanel(ili9341, panelRotation);
     } else {
-        usePanel(st7789, 0);
+        usePanel(st7789, panelRotation);
     }
     display.init();
     display.setRotation(FLIP_SCREEN ? 3 : 1);
     display.fillScreen(TFT_BLACK);
 
-    capacitive = findCapacitiveTouch();
+    bool capacitive = findCapacitiveTouch();
     Serial.printf("%s touch board\n", capacitive ? "Capacitive" : "Resistive");
-    if (!capacitive) {
-        pinMode(PIN_XPT_CS, OUTPUT);
-        digitalWrite(PIN_XPT_CS, HIGH);
-        pinMode(PIN_XPT_IRQ, INPUT);
+    if (capacitive) {
+        useCapacitiveTouch(panelRotation);
+    } else {
+        useResistiveTouch(panelRotation);
     }
     int backlight = capacitive ? 27 : 21;
     pinMode(backlight, OUTPUT);
@@ -106,22 +144,16 @@ void cydBegin() {
     ledcWrite(SPEAKER_CHANNEL, 0);
 }
 
-static bool touchedNow() {
-    if (digitalRead(PIN_BOOT) == LOW) return true;
-    if (!capacitive) return digitalRead(PIN_XPT_IRQ) == LOW;
-    // The chip sleeps when idle and does not answer: that counts as no touch.
-    Wire.beginTransmission(CST_ADDR);
-    Wire.write(0x02);  // number of fingers
-    if (Wire.endTransmission() != 0) return false;
-    if (Wire.requestFrom(CST_ADDR, (uint8_t)1) != 1) return false;
-    int fingers = Wire.read() & 0x0F;
-    return fingers == 1 || fingers == 2;
+bool cydTouch(int& x, int& y) {
+    lgfx::touch_point_t point;
+    if (!display.getTouch(&point, 1)) return false;
+    x = point.x;
+    y = point.y;
+    return true;
 }
 
-bool cydTapped() {
-    if (!touchedNow()) return false;
-    delay(10);  // GPIO36 can glitch low while the radio is busy
-    return touchedNow();
+bool cydBootPressed() {
+    return digitalRead(PIN_BOOT) == LOW;
 }
 
 void cydTone(uint32_t hz) {

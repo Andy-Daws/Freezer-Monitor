@@ -2,13 +2,16 @@
 #include <stdint.h>
 
 // ---- Alarm ----
-constexpr float    ALARM_ABOVE_C   = -12.0f;             // too warm above this...
+// The alarm point is set on the screen (SETUP) and saved on the board.
+constexpr float    ALARM_DEFAULT_C = -12.0f;             // until it is set: too warm above this...
 #ifdef TEST_BUTTON
 constexpr uint32_t ALARM_DELAY_MS  = 10UL * 1000;        // short, for the bench test
 #else
 constexpr uint32_t ALARM_DELAY_MS  = 30UL * 60 * 1000;   // ...for this long without a break
 #endif
-constexpr float    RECOVER_BELOW_C = -14.0f;             // alarm clears at or below this
+constexpr float    RECOVER_MARGIN_C = 2.0f;              // alarm clears this far below the alarm point
+constexpr float    ALARM_MIN_C     = -30.0f;             // range offered in setup
+constexpr float    ALARM_MAX_C     = 0.0f;
 constexpr uint32_t PROBE_FAULT_MS  = 2UL * 60 * 1000;    // no good reading for this long = alarm
 constexpr uint32_t SILENCE_MS      = 60UL * 60 * 1000;   // a tap quiets the speaker for this long
 
@@ -19,6 +22,7 @@ constexpr uint32_t PING_RETRY_MS = 30UL * 1000;
 
 // ---- Display ----
 constexpr bool SHOW_FAHRENHEIT = false;  // display and messages only; limits above stay in C
+constexpr uint32_t SETUP_TIMEOUT_MS = 60UL * 1000;  // setup closes without saving when left alone
 constexpr bool FLIP_SCREEN     = true;   // turn the picture upside down
 
 // ---- Pins ----

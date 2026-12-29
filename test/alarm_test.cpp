@@ -26,6 +26,20 @@ int main() {
         AlarmLogic a; a.update(0, true, -5); a.update(10 * MIN, false, 0); CHECK(a.state() == State::ProbeFault);
         a.update(30 * MIN, true, -5); CHECK(a.state() == State::TooWarm);
     }
+    {   // a new alarm point
+        AlarmLogic a; a.update(0, true, -11); a.update(30 * MIN, true, -11); CHECK(a.alarm());
+        a.setAlarmAbove(-11.5f); CHECK(a.alarm());              // still too warm for it
+        a.setAlarmAbove(-10); CHECK(a.state() == State::Ok);   // now within it
+        a.update(31 * MIN, true, -11); CHECK(a.state() == State::Ok);
+        a.setAlarmAbove(-20); a.update(32 * MIN, true, -18); CHECK(a.state() == State::Warm);
+        a.update(62 * MIN, true, -18); CHECK(a.alarm());
+        a.update(63 * MIN, true, -21); CHECK(a.alarm());
+        a.update(64 * MIN, true, -22); CHECK(!a.alarm());
+    }
+    {   // changing the alarm point does not restart the warm timer
+        AlarmLogic a; a.update(0, true, -5); a.setAlarmAbove(-10);
+        a.update(30 * MIN, true, -5); CHECK(a.alarm());
+    }
     {   // millis() rolls over after 49 days
         AlarmLogic a; uint32_t t = 0u - 10 * MIN; a.update(t, true, -5);
         a.update(t + 29 * MIN, true, -5); CHECK(!a.alarm());
