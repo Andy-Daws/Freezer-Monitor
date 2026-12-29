@@ -33,6 +33,26 @@ static String tempText() {
 
 // ---- Probe ----
 
+#ifdef TEST_BUTTON
+// No probe: the yellow button switches between a cold and a too-warm freezer.
+// PIN_PROBE is left alone, because the pendant's hand wheel is on it.
+static void readProbe() {
+    static bool     warm = false, wasDown = false;
+    static uint32_t lastRead = 0;
+
+    bool down    = digitalRead(PIN_TEST) == LOW;
+    bool pressed = down && !wasDown;
+    wasDown      = down;
+    if (pressed) warm = !warm;
+    if (!pressed && lastRead && millis() - lastRead < 1000) return;
+
+    lastRead     = millis();
+    readingValid = true;
+    tempC        = warm ? -5.0f : -18.0f;
+    logic.update(millis(), true, tempC);
+    if (pressed) delay(50);  // contact bounce
+}
+#else
 static void readProbe() {
     static uint32_t requestedAt = 0;
     if (millis() - requestedAt < 2000) return;
@@ -51,6 +71,7 @@ static void readProbe() {
     probe.requestTemperatures();
     requestedAt = millis();
 }
+#endif
 
 // ---- Network ----
 
@@ -67,6 +88,9 @@ static void keepWifi() {
 
 static String pingMessage() {
     String temp = tempText() + (SHOW_FAHRENHEIT ? " F" : " C");
+#ifdef TEST_BUTTON
+    temp += " (bench test, not a real reading)";
+#endif
     switch (logic.state()) {
         case State::ProbeFault:
             return "ALARM: temperature probe not responding";
@@ -211,6 +235,11 @@ static void drawScreen() {
         display.setTextSize(1);
         display.setTextPadding(0);
         display.drawString(SHOW_FAHRENHEIT ? "F" : "C", 297, 95);
+#ifdef TEST_BUTTON
+        display.setFont(&fonts::FreeSans9pt7b);
+        display.setTextColor(TFT_YELLOW, TFT_BLACK);
+        display.drawString("TEST", 293, 135);
+#endif
     }
 
     bool   online = WiFi.status() == WL_CONNECTED;
@@ -239,9 +268,13 @@ void setup() {
     delay(150);
     cydTone(0);
 
+#ifdef TEST_BUTTON
+    pinMode(PIN_TEST, INPUT_PULLUP);
+#else
     probe.begin();
     probe.setWaitForConversion(false);
     probe.requestTemperatures();
+#endif
 
     if (configured) {
         WiFi.persistent(false);

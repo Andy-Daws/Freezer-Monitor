@@ -31,6 +31,12 @@ healthchecks.io emails when the check goes down and again when it recovers. For 
 Tap the screen or press BOOT to quiet the speaker for an hour. Emails are not affected.
 Limits and pins are in `src/config.h`.
 
+## Bench test on the FluidDial pendant (temporary)
+
+`pio run -e pendant_test -t upload` builds a version that needs no probe. Unplug the pendant from the FluidNC controller first: they share the serial pins.
+The yellow button switches a made-up temperature between -18 C and -5 C. The too-warm alarm follows after 10 seconds instead of 30 minutes.
+Never leave this version on the real freezer. To put the pendant back, run `pio run -e cyddial -t upload` in the FluidDial project.
+
 ## Test it before relying on it
 
 1. Unplug the probe: PROBE FAULT and an email after about 2 minutes.
