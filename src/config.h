@@ -25,7 +25,7 @@ constexpr uint32_t PING_RETRY_MS = 30UL * 1000;
 // ---- Display ----
 constexpr bool SHOW_FAHRENHEIT = false;  // display and messages only; limits above stay in C
 constexpr uint32_t SETUP_TIMEOUT_MS = 60UL * 1000;  // setup closes without saving when left alone
-constexpr bool FLIP_SCREEN     = true;   // turn the picture upside down
+constexpr bool FLIP_SCREEN     = false;  // turn the picture upside down
 
 // ---- Pins ----
 constexpr int PIN_PROBE   = 22;  // DS18B20 data, on connector CN1
