@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Freezer Monitor installer</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="https://unpkg.com/esp-web-tools@10.5.2/dist/web/install-button.js?module"></script>
+</head>
+<body>
+<main>
+  <nav><a href="https://github.com/Andy-Daws/Freezer-Monitor">Freezer Monitor on GitHub</a></nav>
+  <h1>Install the Freezer Monitor</h1>
+  <p>Puts the freezer alarm firmware on an ESP32-2432S028 "Cheap Yellow Display" from your browser. It works with both the resistive and the capacitive touch version.</p>
+
+  <section>
+    <h2>1. Flash the display</h2>
+    <p>Connect the display to this computer with a USB data cable, then press the button and choose its port, often called <strong>USB-SERIAL CH340</strong>. It takes about a minute.</p>
+    <esp-web-install-button manifest="manifest.json">
+      <button slot="activate">Flash the display</button>
+      <strong slot="unsupported">This browser can't flash a display. Use Chrome or Edge on a computer.</strong>
+      <strong slot="not-allowed">Flashing only works from the https address of this page.</strong>
+    </esp-web-install-button>
+    <p class="note">Firmware version: <span id="version">loading</span></p>
+    <p class="note">When updating, leave <strong>Erase device</strong> unticked to keep the Wi-Fi details and alarm point.</p>
+  </section>
+
+  <section>
+    <h2>2. Set up Wi-Fi and email alerts</h2>
+    <p>Needed the first time, or when your Wi-Fi changes. Close the flashing window first.</p>
+    <p><a class="button" href="setup.html">Set up Wi-Fi</a></p>
+  </section>
+
+  <section>
+    <h2>3. Test the alarms</h2>
+    <p>Before you rely on it, wire the probe and run the three alarm tests in the <a href="https://github.com/Andy-Daws/Freezer-Monitor#test-it-before-relying-on-it">project guide</a>.</p>
+  </section>
+
+  <section>
+    <h2>If it doesn't connect</h2>
+    <ul>
+      <li>No port listed: try another USB cable, or install the CH340 driver and reload this page.</li>
+      <li>Port busy: close any serial monitor, PlatformIO or Arduino window.</li>
+      <li>Still failing: hold <strong>BOOT</strong> on the display, press and release <strong>RST</strong>, let go of <strong>BOOT</strong> and try again.</li>
+    </ul>
+  </section>
+</main>
+<script>
+  fetch("manifest.json").then((r) => r.json())
+    .then((m) => { document.getElementById("version").textContent = m.version; })
+    .catch(() => { document.getElementById("version").textContent = "unknown"; });
+</script>
+</body>
+</html>

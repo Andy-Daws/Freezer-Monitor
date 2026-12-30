@@ -10,7 +10,10 @@
 
 #include "AlarmLogic.h"
 #include "Cyd.h"
-#include "secrets.h"
+#include "SetupLine.h"
+#if __has_include("secrets.h")
+#include "secrets.h"  // optional: settings built in, used until others are saved
+#endif
 
 static OneWire           oneWire(PIN_PROBE);
 static DallasTemperature probe(&oneWire);
@@ -41,7 +44,8 @@ static bool     fullRedraw   = false;
 static Settings edit;
 static uint32_t setupTouched = 0;
 
-static const bool configured = !strstr(PING_URL, "your-uuid") && strcmp(WIFI_SSID, "your-wifi-name") != 0;
+// Wi-Fi and ping URL, sent over USB by the web page and saved on the board
+static NetSettings net;
 
 static const char* const UNIT = SHOW_FAHRENHEIT ? "F" : "C";
 
@@ -64,6 +68,63 @@ static Problem problem() {
 }
 
 // ---- Saved settings ----
+
+static void loadNet() {
+#ifdef PING_URL
+    if (!strstr(PING_URL, "your-uuid") && strcmp(WIFI_SSID, "your-wifi-name") != 0) {
+        net.ssid     = WIFI_SSID;
+        net.password = WIFI_PASSWORD;
+        net.pingUrl  = PING_URL;
+    }
+#endif
+    Preferences prefs;
+    if (!prefs.begin("net", true)) return;  // nothing saved yet
+    NetSettings saved;
+    saved.ssid     = prefs.getString("ssid").c_str();
+    saved.password = prefs.getString("password").c_str();
+    saved.pingUrl  = prefs.getString("pingUrl").c_str();
+    prefs.end();
+    if (saved.complete()) net = saved;
+}
+
+static bool saveNet(const NetSettings& n) {
+    Preferences prefs;
+    if (!prefs.begin("net", false)) return false;
+    bool ok = prefs.putString("ssid", n.ssid.c_str()) == n.ssid.size();
+    ok      = prefs.putString("password", n.password.c_str()) == n.password.size() && ok;
+    ok      = prefs.putString("pingUrl", n.pingUrl.c_str()) == n.pingUrl.size() && ok;
+    prefs.end();
+    return ok;
+}
+
+// Lines from the web page. HELLO asks if this is a freezer monitor, SETUP brings
+// new settings. The password is never sent back.
+static void readUsb() {
+    static std::string line;
+    while (Serial.available()) {
+        char c = Serial.read();
+        if (c == '\r') continue;
+        if (c != '\n') {
+            if (line.size() < 400) line += c;
+            continue;
+        }
+        if (line == "HELLO") {
+            Serial.println("FREEZER MONITOR");
+        } else if (line.compare(0, 5, "SETUP") == 0) {
+            NetSettings n;
+            const char* problem = parseSetupLine(line, n);
+            if (!problem && !saveNet(n)) problem = "could not save";
+            if (problem) {
+                Serial.printf("SETUP ERROR: %s\n", problem);
+            } else {
+                Serial.println("SETUP SAVED");
+                Serial.flush();
+                ESP.restart();
+            }
+        }
+        line.clear();
+    }
+}
 
 static void loadSettings() {
     Preferences prefs;
@@ -132,12 +193,16 @@ static void readProbe() {
 
 static void keepWifi() {
     static uint32_t lastTry = 0;
-    if (WiFi.status() == WL_CONNECTED) {
+    static bool     wasUp   = false;
+    bool            up      = WiFi.status() == WL_CONNECTED;
+    if (up != wasUp) Serial.println(up ? "WIFI CONNECTED" : "WIFI LOST");
+    wasUp = up;
+    if (up) {
         lastTry = millis();
     } else if (millis() - lastTry > 60000) {
         lastTry = millis();
         WiFi.disconnect();
-        WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+        WiFi.begin(net.ssid.c_str(), net.password.c_str());
     }
     // Connected to a router with no internet counts as lost too.
     linkWatch.update(millis(), WiFi.status() == WL_CONNECTED && !pingFailing);
@@ -169,7 +234,7 @@ static bool sendPing(bool alarm) {
     HTTPClient http;
     http.setConnectTimeout(10000);
     http.setTimeout(10000);
-    if (!http.begin(client, String(PING_URL) + (alarm ? "/fail" : ""))) return false;
+    if (!http.begin(client, String(net.pingUrl.c_str()) + (alarm ? "/fail" : ""))) return false;
     int    code  = http.POST(pingMessage());
     String reply = code > 0 ? http.getString() : String();
     http.end();
@@ -182,7 +247,7 @@ static void checkIn() {
     static bool     tried = false, lastOk = false, sentAlarm = false;
     static uint32_t lastTry = 0;
 
-    if (!configured || WiFi.status() != WL_CONNECTED || logic.state() == State::Starting) return;
+    if (!net.complete() || WiFi.status() != WL_CONNECTED || logic.state() == State::Starting) return;
 
     bool     alarm   = logic.alarm();
     bool     changed = tried && alarm != sentAlarm;
@@ -377,11 +442,11 @@ static void drawMain(bool redraw) {
     drawLine(176, "Alarm above " + inUnits(logic.alarmAbove()) + " " + UNIT, TFT_LIGHTGREY, shownLimit);
 
     bool   online = WiFi.status() == WL_CONNECTED;
-    String net    = !configured ? "Fill in secrets.h" : online ? "WiFi connected" : "No WiFi, no alerts";
-    drawLine(200, net, configured && online ? TFT_LIGHTGREY : TFT_YELLOW, shownNet);
+    String wifi   = !net.complete() ? "Set up WiFi over USB" : online ? "WiFi connected" : "No WiFi, no alerts";
+    drawLine(200, wifi, online ? TFT_LIGHTGREY : TFT_YELLOW, shownNet);
 
     uint32_t mins = (millis() - lastPingOk) / 60000;
-    String   ping = badPingUrl    ? String("Wrong PING_URL")
+    String   ping = badPingUrl    ? String("Wrong ping URL")
                     : !everPinged ? String("No check-in yet")
                                   : "Last check-in " + String(mins) + " min ago";
     bool     good = everPinged && !badPingUrl && mins < 10;
@@ -479,9 +544,11 @@ static void handleTouch() {
 // ---- Main ----
 
 void setup() {
+    Serial.setRxBufferSize(512);  // a whole settings line, while a check-in blocks the loop
     Serial.begin(115200);
     cydBegin();
     loadSettings();
+    loadNet();
 
     // Restart if anything hangs. healthchecks.io notices if that does not help.
     esp_task_wdt_init(90, true);
@@ -501,17 +568,18 @@ void setup() {
     probe.requestTemperatures();
 #endif
 
-    if (configured) {
+    if (net.complete()) {
         WiFi.persistent(false);
         WiFi.mode(WIFI_STA);
         WiFi.setAutoReconnect(true);
-        WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+        WiFi.begin(net.ssid.c_str(), net.password.c_str());
     }
 }
 
 void loop() {
     readProbe();
-    if (configured) keepWifi();
+    readUsb();
+    if (net.complete()) keepWifi();
     handleTouch();
     soundAlarm();
     drawScreen();

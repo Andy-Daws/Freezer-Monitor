@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- A password is typed here: this page loads nothing from other sites and can send nothing to them. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; form-action 'none'; base-uri 'none'">
+<title>Freezer Monitor Wi-Fi setup</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <nav><a href="./">Back to the installer</a></nav>
+  <h1>Set up Wi-Fi and email alerts</h1>
+  <p>Keep the display connected by USB. These details go through the cable and are saved on the display. They are not sent anywhere else.</p>
+
+  <section>
+    <form id="form">
+      <label for="ssid">Wi-Fi name (2.4 GHz only)</label>
+      <input id="ssid" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+      <label for="password">Wi-Fi password</label>
+      <input id="password" type="password" autocomplete="off">
+      <label class="check"><input id="show" type="checkbox"> Show password</label>
+      <label for="url">Ping URL from healthchecks.io</label>
+      <input id="url" type="url" autocomplete="off" placeholder="https://hc-ping.com/..." pattern="https://.+" required>
+      <p class="note">Create a free check on <a href="https://healthchecks.io" target="_blank" rel="noopener">healthchecks.io</a> with a period of 5 minutes and a grace time of 10 minutes, then copy its ping URL. Anyone with this URL can send check-ins, so keep it private.</p>
+      <button id="send">Save to the display</button>
+      <p id="status" role="status"></p>
+    </form>
+  </section>
+</main>
+<script src="setup.js"></script>
+</body>
+</html>

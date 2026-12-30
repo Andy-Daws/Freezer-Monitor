@@ -1,0 +1,100 @@
+name: Web installer (GitHub Pages)
+
+# Tests and builds the firmware, and publishes it with the pages in web/ at
+# https://andy-daws.github.io/Freezer-Monitor/
+# The build has no Wi-Fi details in it: web/setup.html sends them over USB.
+
+on:
+  push:
+    branches: [main]
+    paths: ['src/**', 'test/**', 'web/**', 'platformio.ini', '.github/workflows/installer.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the alarm and setup logic
+        run: |
+          for t in alarm setup; do
+            g++ -std=c++11 -Wall -Isrc test/${t}_test.cpp -o $t
+            ./$t
+          done
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Refuse to publish private settings
+        run: test ! -e src/secrets.h
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.platformio/.cache
+          key: ${{ runner.os }}-pio-${{ hashFiles('platformio.ini') }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Build
+        run: |
+          pip install platformio
+          pio run -e freezer
+
+      # Separate parts, not one merged image: the saved settings at 0x9000 stay.
+      - name: Assemble the site
+        run: |
+          mkdir _site
+          cp web/* _site/
+          cp .pio/build/freezer/{bootloader,partitions,firmware}.bin _site/
+          cp ~/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin _site/
+          cat > _site/manifest.json <<EOF
+          {
+            "name": "Freezer Monitor",
+            "version": "$(git rev-parse --short HEAD) ($(date -u +%Y-%m-%d))",
+            "new_install_prompt_erase": true,
+            "new_install_improv_wait_time": 0,
+            "builds": [
+              {
+                "chipFamily": "ESP32",
+                "parts": [
+                  { "path": "bootloader.bin", "offset": 4096 },
+                  { "path": "partitions.bin", "offset": 32768 },
+                  { "path": "boot_app0.bin", "offset": 57344 },
+                  { "path": "firmware.bin", "offset": 65536 }
+                ]
+              }
+            ]
+          }
+          EOF
+          python -m json.tool _site/manifest.json
+          ls -l _site
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: [test, build]
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
