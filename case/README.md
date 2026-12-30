@@ -1,5 +1,9 @@
 # Freezer monitor case
 
+> **Do not use `Freezer Monitor Case-Res.sc` at present.** It is an unchecked copy of the `-Cap` drawing, meant for the resistive touch display. The USB opening, screen height and other fits have not been checked against that display.
+
+Files ending in `-Cap` are for the capacitive touch display.
+
 Two printed parts, 100 x 75 x 20 mm, for the 2.8 inch CYD (ESP32-2432S028R). Magnets hold it on a steel freezer door.
 Not yet printed or tried on a real board.
 
